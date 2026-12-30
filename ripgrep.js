@@ -4,7 +4,7 @@ Code taken from ripgrep-js https://github.com/alexlafroscia/ripgrep-js
 Modified to fix bugs
 */
 
-const { exec } = require("child_process");
+const { execFile } = require("child_process");
 
 function formatResults(stdout) {
   stdout = stdout.trim();
@@ -20,60 +20,19 @@ function formatResults(stdout) {
     .map((jsonLine) => jsonLine.data);
 }
 
-function ripGrep(cwd, optionsOrSearchTerm) {
-  let options;
-
-  if (typeof optionsOrSearchTerm === "string") {
-    options = {
-      string: optionsOrSearchTerm,
-    };
-  } else {
-    options = optionsOrSearchTerm;
-  }
-
-  if (!cwd) {
-    return Promise.reject(new Error("No `cwd` provided"));
-  }
-
-  if (arguments.length === 1) {
-    return Promise.reject(new Error("No search term provided"));
-  }
-
-  let execString = "rg --json";
-  if ("regex" in options) {
-    execString = `${execString} -e ${options.regex}`;
-  } else if ("string" in options) {
-    execString = `${execString} -F "${options.string}"`;
-  }
-
-  if (options.fileType) {
-    if (!Array.isArray(options.fileType)) {
-      options.fileType = [options.fileType];
-    }
-
-    for (const fileType of options.fileType) {
-      execString = `${execString} -t ${fileType}`;
-    }
-  }
-
-  if (options.globs) {
-    execString = options.globs.reduce((command, glob) => {
-      return `${command} -g '${glob}'`;
-    }, execString);
-  }
-
-  if (options.multiline) {
-    execString = `${execString} --multiline`;
-  }
-
-  execString += ` -- ${cwd}`;
-
-  return new Promise(function (resolve, reject) {
-    exec(execString, (error, stdout, stderr) => {
-      if (!error || (error && stderr === "")) {
-        resolve(formatResults(stdout));
+// Finds the lines under cwd that hold searchTerm as plain text. searchTerm is
+// what a visitor typed, so rg is started without a shell and gets it as one argument.
+function ripGrep(cwd, searchTerm) {
+  return new Promise((resolve) => {
+    // An argument can't hold a NUL character, and no post does.
+    const term = String(searchTerm).replaceAll("\0", "");
+    execFile("rg", ["--json", "-F", "-e", term, "--", cwd], (error, stdout) => {
+      // rg exits with 1 when nothing matches.
+      if (error && error.code !== 1) {
+        console.error("search failed:", error.code);
+        resolve([]);
       } else {
-        throw Error("something went wrong lol");
+        resolve(formatResults(stdout));
       }
     });
   });
